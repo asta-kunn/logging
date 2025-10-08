@@ -1,0 +1,68 @@
+services:
+  # Jaeger untuk Distributed Tracing
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    ports:
+      - "16686:16686" # Jaeger UI
+      - "9411:9411"   # Port untuk menerima format Zipkin dari aplikasi kita
+      - "4318:4318"   # Port untuk menerima format OTLP
+    environment:
+      - COLLECTOR_ZIPKIN_HOST_PORT=:9411 # Mengaktifkan Zipkin collector secara eksplisit
+      - COLLECTOR_OTLP_ENABLED=true      # Mengaktifkan OTLP collector
+    networks:
+      - monitoring-net
+
+  # Elasticsearch untuk menyimpan logs
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.11.1 # Versi 8.x untuk kompatibilitas Java baru
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false # Nonaktifkan security default untuk mempermudah setup
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    networks:
+      - monitoring-net
+      
+  # Logstash untuk mengumpulkan dan memproses logs
+  logstash:
+    image: docker.elastic.co/logstash/logstash:8.11.1 # Versi disamakan dengan Elasticsearch
+    ports:
+      - "5001:5000/tcp" # Port Logstash diubah ke 5001 untuk menghindari konflik di Mac
+    volumes:
+      - ./logstash/pipeline:/usr/share/logstash/pipeline:ro
+    depends_on:
+      - elasticsearch
+    networks:
+      - monitoring-net
+
+  # Kibana untuk visualisasi logs
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.11.1 # Versi disamakan dengan Elasticsearch
+    ports:
+      - "5601:5601"
+    depends_on:
+      - elasticsearch
+    networks:
+      - monitoring-net
+
+  # OpenTelemetry Collector (opsional, untuk metrics)
+  otel-collector:
+    image: otel/opentelemetry-collector:latest
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector-config.yaml:/etc/otelcol/config.yaml
+    ports:
+      - "4318:4318"
+    networks:
+      - monitoring-net
+
+volumes:
+  esdata:
+
+# Jaringan kustom untuk memastikan semua service bisa saling berkomunikasi
+networks:
+  monitoring-net:
+    driver: bridge
